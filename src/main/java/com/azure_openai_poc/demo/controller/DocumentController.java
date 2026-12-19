@@ -1,11 +1,10 @@
 package com.azure_openai_poc.demo.controller;
 
 import com.azure_openai_poc.demo.model.DocumentEntity;
+import com.azure_openai_poc.demo.model.TextChunk;
+import com.azure_openai_poc.demo.repository.ChunkRepository;
 import com.azure_openai_poc.demo.repository.DocumentRepository;
-import com.azure_openai_poc.demo.service.GPTService;
-import com.azure_openai_poc.demo.service.PdfService;
-import com.azure_openai_poc.demo.service.StorageService;
-
+import com.azure_openai_poc.demo.service.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
@@ -36,6 +35,15 @@ public class DocumentController {
 
     @Autowired
     private GPTService gptService;
+
+    @Autowired
+    private ChunkRepository chunkRepository;
+
+    @Autowired
+    private ChunkService chunkService;
+
+    @Autowired
+    private EmbeddingService embeddingService;
 
     @Value("${app.max-documents:10}")
     private int maxDocuments;
@@ -112,17 +120,31 @@ public class DocumentController {
         doc.setStatus("PROCESSING");
         documents.save(doc);
 
-        // 2. Read the PDF and ask the AI for a summary
+        // 2. Read the PDF, summarize it, split it into chunks and index them
         try {
 
-            String text = pdfService.extract(file.getBytes());
+            List<String> pages = pdfService.extractPages(file.getBytes());
 
-            doc.setSummary(gptService.summarize(text));
+            List<TextChunk> chunks = chunkService.chunk(pages);
+
+            if (chunks.isEmpty()) {
+                // No text found, e.g. a scanned PDF
+                throw new IllegalStateException("No readable text in PDF");
+            }
+
+            doc.setSummary(gptService.summarize(String.join("\n", pages)));
+
+            List<float[]> vectors = embeddingService.embed(
+                    chunks.stream().map(TextChunk::content).toList());
+
+            chunkRepository.saveAll(doc.getId(), chunks, vectors);
+
             doc.setStatus("READY");
 
         } catch (Exception e) {
 
             e.printStackTrace();
+            chunkRepository.deleteByDocument(doc.getId());
             doc.setStatus("FAILED");
         }
 
@@ -149,18 +171,4 @@ public class DocumentController {
         documents.delete(doc);
     }
 
-    @PostMapping("/{id}/ask")
-    public String ask(
-            @PathVariable UUID id,
-            @RequestParam String question
-    ) throws Exception {
-
-        DocumentEntity doc = find(id);
-
-        byte[] file = storage.download(doc.getStorageKey());
-
-        String text = pdfService.extract(file);
-
-        return gptService.askQuestion(text, question);
-    }
 }

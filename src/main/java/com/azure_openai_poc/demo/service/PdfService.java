@@ -4,23 +4,32 @@ import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.text.PDFTextStripper;
 import org.springframework.stereotype.Service;
 
+import java.util.ArrayList;
+import java.util.List;
+
 @Service
 public class PdfService {
 
-    public String extract(byte[] bytes)
-            throws Exception {
+    /**
+     * Returns the text of each page. Index 0 = page 1.
+     */
+    public List<String> extractPages(byte[] bytes) throws Exception {
 
-        PDDocument document =
-                PDDocument.load(bytes);
+        List<String> pages = new ArrayList<>();
 
-        PDFTextStripper stripper =
-                new PDFTextStripper();
+        try (PDDocument document = PDDocument.load(bytes)) {
 
-        String text =
-                stripper.getText(document);
+            PDFTextStripper stripper = new PDFTextStripper();
 
-        document.close();
+            for (int page = 1; page <= document.getNumberOfPages(); page++) {
 
-        return text;
+                stripper.setStartPage(page);
+                stripper.setEndPage(page);
+
+                pages.add(stripper.getText(document));
+            }
+        }
+
+        return pages;
     }
 }
