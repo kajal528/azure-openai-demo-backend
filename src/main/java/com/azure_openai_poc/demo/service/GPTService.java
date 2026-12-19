@@ -4,8 +4,6 @@ import com.openai.client.OpenAIClient;
 
 import com.openai.client.okhttp.OpenAIOkHttpClient;
 
-import com.openai.models.ChatModel;
-
 import com.openai.models.chat.completions.ChatCompletion;
 
 import com.openai.models.chat.completions.ChatCompletionCreateParams;
@@ -16,6 +14,9 @@ import org.springframework.stereotype.Service;
 
 @Service
 public class GPTService {
+
+    @Value("${openai.model:gpt-4o-mini}")
+    private String model;
 
     @Value("${openai.key}")
     private String key;
@@ -41,7 +42,7 @@ public class GPTService {
 
                     ChatCompletionCreateParams.builder()
 
-                            .model(ChatModel.GPT_3_5_TURBO)
+                            .model(model)
 
                             .addUserMessage(
                                     "Summarize this document in simple points:\n\n"
@@ -99,7 +100,7 @@ public class GPTService {
 
                     ChatCompletionCreateParams.builder()
 
-                            .model(ChatModel.GPT_3_5_TURBO)
+                            .model(model)
 
                             .addUserMessage(prompt)
 
