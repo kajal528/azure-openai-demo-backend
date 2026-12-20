@@ -1,0 +1,57 @@
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: knowledge
+      POSTGRES_USER: knowledge
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U knowledge -d knowledge"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    # No "ports": the database is reachable only from other containers
+
+  api:
+    build: ..                     # the backend project folder (has the Dockerfile)
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DB_URL: jdbc:postgresql://db:5432/knowledge
+      DB_USER: knowledge
+      DB_PASSWORD: ${DB_PASSWORD}
+      OPENAI_KEY: ${OPENAI_KEY}
+      APP_CORS_ALLOWED_ORIGINS: https://${DOMAIN}
+      APP_MAX_DOCUMENTS: ${MAX_DOCUMENTS:-5}
+      APP_MAX_TOTAL_DOCUMENTS: ${MAX_TOTAL_DOCUMENTS:-50}
+      APP_SESSION_TTL: ${SESSION_TTL:-30m}
+    volumes:
+      - uploads:/data/uploads
+    # No "ports": only Caddy talks to it
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      - api
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./ui:/srv/ui:ro           # the built UI files (copied here from your computer)
+      - caddy_data:/data          # keeps the HTTPS certificates
+      - caddy_config:/config
+
+volumes:
+  pgdata:
+  uploads:
+  caddy_data:
+  caddy_config:
