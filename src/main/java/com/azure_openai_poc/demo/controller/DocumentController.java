@@ -19,6 +19,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import com.azure_openai_poc.demo.config.SessionInterceptor;
 
 @RestController
 @RequestMapping("/api/documents")
@@ -48,10 +49,14 @@ public class DocumentController {
     @Value("${app.max-documents:10}")
     private int maxDocuments;
 
+    // Documents allowed in total, across all sessions (protects the server)
+    @Value("${app.max-total-documents:100}")
+    private int maxTotalDocuments;
+
     @Value("${app.max-file-bytes:20971520}")
     private long maxFileBytes;
 
-    private void validate(MultipartFile file) throws Exception {
+    private void validate(MultipartFile file, UUID sessionId) throws Exception {
 
         if (file.isEmpty()) {
             throw new ResponseStatusException(
@@ -74,7 +79,13 @@ public class DocumentController {
             }
         }
 
-        if (documents.count() >= maxDocuments) {
+        if (documents.count() >= maxTotalDocuments) {
+            throw new ResponseStatusException(
+                    HttpStatus.SERVICE_UNAVAILABLE,
+                    "The service is busy right now. Please try again later.");
+        }
+
+        if (documents.countByOwnerId(sessionId) >= maxDocuments) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
                     "Limit reached: delete a document first (max "
@@ -94,9 +105,10 @@ public class DocumentController {
         return map;
     }
 
-    private DocumentEntity find(UUID id) {
+    // Only finds the document if it belongs to this session
+    private DocumentEntity find(UUID id, UUID sessionId) {
 
-        return documents.findById(id).orElseThrow(() ->
+        return documents.findByIdAndOwnerId(id, sessionId).orElseThrow(() ->
                 new ResponseStatusException(
                         HttpStatus.NOT_FOUND, "Document not found"));
     }
@@ -106,14 +118,15 @@ public class DocumentController {
             consumes = MediaType.MULTIPART_FORM_DATA_VALUE
     )
     public Map<String, Object> upload(
-            @RequestParam("file") MultipartFile file
+            @RequestParam("file") MultipartFile file, @RequestAttribute(SessionInterceptor.ATTRIBUTE) UUID sessionId
     ) throws Exception {
 
-        validate(file);
+        validate(file, sessionId);
 
         // 1. Save the file and a database row
         DocumentEntity doc = new DocumentEntity();
         doc.setId(UUID.randomUUID());
+        doc.setOwnerId(sessionId);
         doc.setOriginalName(file.getOriginalFilename());
         doc.setSizeBytes(file.getSize());
         doc.setStorageKey(storage.upload(file));
@@ -154,18 +167,18 @@ public class DocumentController {
     }
 
     @GetMapping
-    public List<Map<String, Object>> list() {
+    public List<Map<String, Object>> list(@RequestAttribute(SessionInterceptor.ATTRIBUTE) UUID sessionId) {
 
-        return documents.findAllByOrderByCreatedAtDesc()
+        return documents.findAllByOwnerIdOrderByCreatedAtDesc(sessionId)
                 .stream()
                 .map(this::toJson)
                 .toList();
     }
 
     @DeleteMapping("/{id}")
-    public void delete(@PathVariable UUID id) {
+    public void delete(@PathVariable UUID id, @RequestAttribute(SessionInterceptor.ATTRIBUTE) UUID sessionId) {
 
-        DocumentEntity doc = find(id);
+        DocumentEntity doc = find(id, sessionId);
 
         storage.delete(doc.getStorageKey());
         documents.delete(doc);

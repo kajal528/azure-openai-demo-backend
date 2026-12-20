@@ -18,6 +18,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import com.azure_openai_poc.demo.config.SessionInterceptor;
+import org.springframework.web.bind.annotation.RequestAttribute;
 
 @RestController
 @RequestMapping("/api/chat")
@@ -44,7 +46,9 @@ public class ChatController {
     }
 
     @PostMapping
-    public Map<String, Object> ask(@RequestBody ChatRequest request) {
+    public Map<String, Object> ask(
+            @RequestBody ChatRequest request,
+            @RequestAttribute(SessionInterceptor.ATTRIBUTE) UUID sessionId) {
 
         if (request.question() == null || request.question().isBlank()) {
             throw new ResponseStatusException(
@@ -52,10 +56,12 @@ public class ChatController {
         }
 
         // 1. Which documents? The chosen ones, or all if none were chosen.
+        //    Only documents of THIS session are ever considered.
         List<DocumentEntity> selected =
                 (request.documentIds() == null || request.documentIds().isEmpty())
-                        ? documents.findAllByOrderByCreatedAtDesc()
-                        : documents.findAllById(request.documentIds());
+                        ? documents.findAllByOwnerId(sessionId)
+                        : documents.findAllByIdInAndOwnerId(
+                        request.documentIds(), sessionId);
 
         List<UUID> ids = selected.stream()
                 .filter(d -> "READY".equals(d.getStatus()))
