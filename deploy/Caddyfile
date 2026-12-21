@@ -1,4 +1,10 @@
-{$DOMAIN} {
+# Internal web server of this app. It does NOT handle HTTPS: the server's main
+# Caddy (the one that owns ports 80/443) does that and forwards plain HTTP here.
+{
+	auto_https off
+}
+
+:80 {
 	encode gzip
 
 	# API requests go to the backend container
